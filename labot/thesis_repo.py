@@ -1,14 +1,13 @@
 #! /usr/bin/env python3
 """Thesis repository commands."""
 import difflib
+import json
 import os
-import pprint
 import re
 from datetime import date
 from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import quote
 
 import git
 from github import Github
@@ -228,33 +227,28 @@ class ThesisRepo:
         # TODO : also check whether we already have a thesis (bachelor/master) for that student!
 
     def create_thesis_file(self, data: dict, dir_path: Path) -> Path:
-
-        name_split = data["student"].split(", ")
-        last_name = name_split[0]
-        first_name = name_split[1] if len(name_split) > 1 else ""
-        work_time_months = data["work_time_months"]
-        date_of_registration = data["date_of_registration"]
-
         file_path = dir_path / "notes.md"
-
+        student = data["student"]
+        title = data.get("title") or "TBD"
         file_content = f"""---
-student: {last_name}, {first_name}
-title: "{data['Topic']}"
-level: "{data['Level']}"
-student_id: {data['student_id']}
+student: {json.dumps(student, ensure_ascii=False)}
+title: {json.dumps(title, ensure_ascii=False)}
+level: {json.dumps(data['level'])}
+student_id: {json.dumps(str(data['student_id']))}
 status: registered
 supervisor: geritwagner
 degree_program: WI
-industry_partner: False
-date_of_registration: '{date_of_registration}'
-work_time_months: {work_time_months}
+industry_partner: false
+date_of_registration: {json.dumps(data['date_of_registration'])}
+work_time_months: ""
+deadline_submission: ""
 date_of_actual_submission: ""
 plagiarism_check_result: ""
 deadline_for_the_review: ""
 date_review_created: ""
 ---
 
-# {data['Topic']}
+# {title}
 
 ```mermaid
 gantt
@@ -271,19 +265,9 @@ gantt
 
     def process_registrations(self, registrations: list) -> None:
         for registration in registrations:
-
-            labot.monitor_email.append_infos_from_word(registration)
-            pprint.pprint(registration)
-            self.consistency_checks(registration)
-
-            # TODO : add the word file to a new issue
-            # (if the topic and date are filled and the thesis is not already registered)
-            # if "y" != input("Do you want to register the thesis? [y/n]"):
-            #     continue
-
-            branch_name = (
-                registration["student"].split(",")[0].replace(" ", "_").lower()
-            )
+            print(f"Preparing registration for {registration['student']}.")
+            last_name, first_name = registration["student"].split(", ", 1)
+            branch_name = re.sub(r"[^a-z0-9-]+", "_", last_name.lower()).strip("_")
 
             repo = git.Repo(labot.utils.get_git_dir())
 
@@ -298,10 +282,6 @@ gantt
 
             repo.git.checkout("-b", branch_name)
 
-            name_split = registration["student"].split(", ")
-            last_name = name_split[0]
-            first_name = name_split[1] if len(name_split) > 1 else ""
-
             # determine next_id from thesis directories (format: 031_Uzair_Janjua)
             next_id = 1
             theses_dir = Path.cwd()
@@ -313,19 +293,15 @@ gantt
                             next_id = dir_id + 1
                     except ValueError:
                         continue
-            dir_name = f"{str(next_id).zfill(3)}_{last_name}_{first_name}"
+            safe_name = re.sub(
+                r"[^A-Za-z0-9_-]+", "_", f"{last_name}_{first_name}"
+            ).strip("_")
+            dir_name = f"{str(next_id).zfill(3)}_{safe_name}"
             dir_path = Path.cwd() / dir_name
             dir_path.mkdir(exist_ok=True)
 
             file_path = self.create_thesis_file(registration, dir_path)
             repo.git.add(file_path)
-
-            original_path = Path.cwd() / registration["word_file"]
-            (Path.cwd() / "registrations").mkdir(exist_ok=True)
-            registration_filename = file_path.name.replace(".md", ".docx")
-            registration_path = Path.cwd() / "registrations" / registration_filename
-            original_path.rename(registration_path)
-            repo.git.add(registration_path)
             repo.git.commit(
                 "-m",
                 f"Add thesis for {registration['student']}",
@@ -333,41 +309,16 @@ gantt
             )
 
             repo.git.push("origin", branch_name)
-
-            # Extract the email address and email body
-            email_address = "wiai.pruefungen@uni-bamberg.de"
-            email_subject = "Anmeldung Abschlussarbeit"
-            first, last = registration["student"].split(", ")
-            formatted_name = f"{last} {first}"
-            email_body = f"""Liebe Frau Schick,
-
-    Anbei übersende ich Ihnen die ausgefüllte Themenbestätigung für {formatted_name}.
-
-    Mit besten Grüßen
-
-    Gerit Wagner"""
-
-            # URL-encode the email subject and body
-            email_subject_encoded = quote(email_subject)
-            email_body_encoded = quote(email_body)
-            mailto_link = f"mailto:{email_address}?subject={email_subject_encoded}&body={email_body_encoded}"
-
-            # TODO : instead of simply merging, we may use a @labot command (triggering other actions?)
-
-            attachment_link = (
-                f"https://github.com/{self.REPO_NAME}/raw/refs/heads/"
-                + f"{branch_name}/registrations/{registration_filename}"
-            )
             pr = gh_repo.create_pull(
                 title=f"[registration]: {registration['student']}",
                 body=(
                     f"Registration for {registration['student']}:\n\n"
-                    f"**Topic**: {registration['Topic']}\n\n"
-                    # Later: this may also be the place to set the supervisor
-                    # f" - [ ] Set the supervisor\n"
-                    f" - [ ] Set the industry_partner field (if applicable)\n"
-                    f" - [ ] Send the <a href='{mailto_link}'>Send Email</a> with "
-                    f"[this attachment]({attachment_link}) \n\n"
+                    f"**Student ID:** {registration['student_id']}\n"
+                    f"**Type:** {registration['level'].capitalize()}\n"
+                    f"**Registration date:** {registration['date_of_registration']}\n\n"
+                    "Before merging, add the thesis title and set the work duration and "
+                    "submission deadline in `notes.md`.\n\n"
+                    "- [ ] Set the industry partner field (if applicable)\n"
                     f" 🚀 To accept, simply merge this pull request."
                 ),
                 head=branch_name,
@@ -382,9 +333,6 @@ gantt
             repo.git.branch("-D", branch_name)
 
             print(f"Pull request created: {pr.html_url}")
-            input("TEMP:")
-            break
-            # TODO : open comment in student repo (link to labot code for transparency)
 
     def _extract_text_from_pdf(self, pdf_file: Path) -> str:
         try:
@@ -617,44 +565,49 @@ gantt
             )
             new_submission.create_comment(reply_body)
 
+    @staticmethod
+    def _prompt_registration() -> dict:
+        while True:
+            student = input("Student name (Last, First): ").strip()
+            name_parts = [part.strip() for part in student.split(",")]
+            if len(name_parts) == 2 and all(name_parts):
+                student = f"{name_parts[0]}, {name_parts[1]}"
+                break
+            print("Enter the name as 'Last, First'.")
+
+        while True:
+            student_id = input("Student ID: ").strip()
+            if student_id:
+                break
+            print("Student ID cannot be empty.")
+
+        while True:
+            registration_date = input("Registration date (YYYY-MM-DD): ").strip()
+            try:
+                parsed_date = datetime.strptime(registration_date, "%Y-%m-%d")
+                if parsed_date.strftime("%Y-%m-%d") == registration_date:
+                    break
+            except ValueError:
+                pass
+            print("Enter a valid date in YYYY-MM-DD format.")
+
+        while True:
+            level = input("Thesis type (bachelor/master): ").strip().lower()
+            if level in {"bachelor", "master"}:
+                break
+            print("Thesis type must be 'bachelor' or 'master'.")
+
+        return {
+            "student": student,
+            "student_id": student_id,
+            "date_of_registration": registration_date,
+            "level": level,
+            "title": "TBD",
+        }
+
     def registrations(self) -> None:
-        # Note: this is executed regularly in
-        # https://github.com/digital-work-lab/theses-confidential
-
-        # TODO : get the Word documents and urls (if any) (skip if url/thesis is already registered/...)
-        # TODO : also skip if topic is missing or date is a problem
-        # TODO : drop registrations where url is already in registered theses
-        choice = input("Scan repos (s), add local word file (l)")
-        if choice == "s":
-            registrations = self.get_open_registrations()
-        if choice == "l":
-            docx_files = list(Path.cwd().glob("*.docx"))
-            if not docx_files:
-                print("No .docx files found in the current directory.")
-                return
-            elif len(docx_files) == 1:
-                word_file = docx_files[0]
-            else:
-                print("Multiple .docx files found:")
-                for idx, file in enumerate(docx_files, 1):
-                    print(f"{idx}: {file.name}")
-                selection = input("Select the file number to use: ")
-                try:
-                    word_file = docx_files[int(selection) - 1]
-                except (ValueError, IndexError):
-                    print("Invalid selection.")
-                    return
-            registrations = [{"repository": "", "word_file": word_file}]
-
-        # TODO: for manually initiated issues, attach the file/have it uploaded separately (PULL-REQUEST)
-
-        # TODO : if unregistered theses: start registration (remotely through issues in thesis-confidential)
-        # We should validate the title/content (other conditions) and not send it out automatically.
-        # Run the action regularly and create the issue + upload the word document.
-        # extract information for validation, and add check(boxes) + results of automated checks
-        # TODO : include a link to the repository,
-        print(registrations)
-        self.process_registrations(registrations)
+        registration = self._prompt_registration()
+        self.process_registrations([registration])
 
         # list_registration_issues(self.GITHUB_TOKEN)
 

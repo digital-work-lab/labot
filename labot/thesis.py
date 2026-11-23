@@ -100,27 +100,30 @@ class Thesis:
             "    dateFormat  YYYY-MM-DD",
         ]
 
-        registration_date = datetime.strptime(self.date_of_registration, "%Y-%m-%d")
-        work_end_date = datetime.strptime(self.deadline_submission, "%Y-%m-%d")
-        work_time_days = (work_end_date - registration_date).days
-
         # Registration milestone
         gantt_chart.append("    section Registration")
         gantt_chart.append(f"    Registration: milestone, {self.date_of_registration},")
 
-        # Work progress section
-        gantt_chart.append("    section Work Progress")
-
-        if datetime.now() > work_end_date or self.status == "submitted":
-            gantt_chart.append(
-                f"    Work Time ({self.work_time_months} months): done, {self.date_of_registration}, {work_time_days}d"
+        work_end_date = None
+        if self.deadline_submission:
+            registration_date = datetime.strptime(
+                self.date_of_registration, "%Y-%m-%d"
             )
+            work_end_date = datetime.strptime(self.deadline_submission, "%Y-%m-%d")
+            work_time_days = (work_end_date - registration_date).days
+            gantt_chart.append("    section Work Progress")
+            if datetime.now() > work_end_date or self.status == "submitted":
+                gantt_chart.append(
+                    f"    Work Time ({self.work_time_months} months): done, {self.date_of_registration}, {work_time_days}d"
+                )
+            else:
+                gantt_chart.append(
+                    f"    Work Time ({self.work_time_months} months): active, {self.date_of_registration}, {work_time_days}d"
+                )
         else:
-            gantt_chart.append(
-                f"    Work Time ({self.work_time_months} months): active, {self.date_of_registration}, {work_time_days}d"
-            )
+            gantt_chart.append("    %% Work duration and submission deadline are pending")
 
-        # Actual submission milestone
+        submission_date = None
         if self.date_of_actual_submission:
             submission_date = datetime.strptime(
                 self.date_of_actual_submission, "%Y-%m-%d"
@@ -128,39 +131,40 @@ class Thesis:
             gantt_chart.append(
                 f"    Actual Submission: milestone, {submission_date.strftime('%Y-%m-%d')}, 1d"
             )
-        else:
+        elif work_end_date:
             submission_date = work_end_date
             gantt_chart.append(
                 f"    Expected Submission: milestone, {submission_date.strftime('%Y-%m-%d')}, 1d"
             )
 
-        # Review process section
-        gantt_chart.append("    section Review Process")
+        if submission_date:
+            # Review process section
+            gantt_chart.append("    section Review Process")
 
-        review_start_date = submission_date + timedelta(days=1)
-        review_period_days = 90
-        review_end_date = review_start_date + timedelta(days=review_period_days)
+            review_start_date = submission_date + timedelta(days=1)
+            review_period_days = 90
+            review_end_date = review_start_date + timedelta(days=review_period_days)
 
-        if datetime.now() > review_end_date:
-            gantt_chart.append(
-                f"    Review period: done, {review_start_date.strftime('%Y-%m-%d')}, {review_period_days}d"
-            )
-        else:
-            gantt_chart.append(
-                f"    Review period: active, {review_start_date.strftime('%Y-%m-%d')}, {review_period_days}d"
-            )
+            if datetime.now() > review_end_date:
+                gantt_chart.append(
+                    f"    Review period: done, {review_start_date.strftime('%Y-%m-%d')}, {review_period_days}d"
+                )
+            else:
+                gantt_chart.append(
+                    f"    Review period: active, {review_start_date.strftime('%Y-%m-%d')}, {review_period_days}d"
+                )
 
-        if self.date_review_created:
-            review_created_date = datetime.strptime(
-                self.date_review_created, "%Y-%m-%d"
-            )
-            gantt_chart.append(
-                f"    Review Created: milestone, {review_created_date.strftime('%Y-%m-%d')}, 1d"
-            )
-        else:
-            gantt_chart.append(
-                f"    Expected Review Completion: milestone, {review_end_date.strftime('%Y-%m-%d')}, 1d"
-            )
+            if self.date_review_created:
+                review_created_date = datetime.strptime(
+                    self.date_review_created, "%Y-%m-%d"
+                )
+                gantt_chart.append(
+                    f"    Review Created: milestone, {review_created_date.strftime('%Y-%m-%d')}, 1d"
+                )
+            else:
+                gantt_chart.append(
+                    f"    Expected Review Completion: milestone, {review_end_date.strftime('%Y-%m-%d')}, 1d"
+                )
 
         print("\n".join(gantt_chart))
         # update gatt chart in self.filename (replace existing mermai)
@@ -218,6 +222,8 @@ class Thesis:
 
     def notify_close_to_submission(self, github_repo: Github) -> None:
         if self.status != "registered":
+            return
+        if not self.deadline_submission:
             return
         print("Notification for close to submission")
 
@@ -448,6 +454,10 @@ def generate_gantt(theses: list, local_repo: Repo) -> None:
 
     for thesis in sorted_theses:
         gantt_chart.append(f"    section {thesis.student} ({thesis.student_id})")
+
+        if not thesis.deadline_submission:
+            gantt_chart.append("    %% Work duration and submission deadline are pending")
+            continue
 
         registration_date = datetime.strptime(thesis.date_of_registration, "%Y-%m-%d")
         work_end_date = datetime.strptime(thesis.deadline_submission, "%Y-%m-%d")
