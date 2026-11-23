@@ -21,6 +21,108 @@ def main(ctx: click.core.Context) -> None:
     """
 
 
+@main.group()
+def editorial() -> None:
+    """Initialize local editorial case workspaces."""
+
+
+@editorial.command("create")
+@click.option("--role", help="Editorial role directory name.")
+@click.option("--submission-id", help="Manuscript or submission identifier.")
+@click.option("--round", "round_name", help="Review round, e.g. R1 (omit for initial submissions).")
+@click.option("--manuscript", type=click.Path(path_type=Path), help="Manuscript PDF to copy into the case.")
+@click.option("--reviews-dir", type=click.Path(path_type=Path), help="Directory of reviewer files to copy.")
+@click.option("--deadline", help="Deadline as YYYY-MM-DD or YYYY-MM-DD HH:MM.")
+@click.option("--reminder-days", type=click.IntRange(min=0), help="Days before the deadline for the reminder.")
+def editorial_create(
+    role: str | None,
+    submission_id: str | None,
+    round_name: str | None,
+    manuscript: Path | None,
+    reviews_dir: Path | None,
+    deadline: str | None,
+    reminder_days: int | None,
+) -> None:
+    """Create a confidential editorial case in EDITORIAL_DIR."""
+    from labot.case_links import (
+        action_link_path,
+        create_action_link,
+        editorial_action_name,
+    )
+    from labot.editorial import create_case, editorial_root, prompt_editorial_values
+
+    try:
+        root = editorial_root()
+        values = prompt_editorial_values(
+            root, role, submission_id, round_name, manuscript, reviews_dir, deadline, reminder_days
+        )
+        selected_role, selected_id, selected_round, selected_manuscript, selected_reviews, due, days = values
+        case_name = selected_id + (f".{selected_round}" if selected_round else "")
+        prospective_case = root / selected_role / case_name
+        link_name = editorial_action_name(selected_role, case_name)
+        action_link_path(prospective_case, link_name)
+        case, files = create_case(
+            root, selected_role, selected_id, selected_round, selected_manuscript,
+            selected_reviews, due, days,
+        )
+        action_link = create_action_link(case, link_name)
+    except (ValueError, FileExistsError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Editorial case created: {case}")
+    click.echo(f"ACTION link: {action_link}")
+    click.echo("Generated files:")
+    for path in files:
+        click.echo(f"  {path}")
+    if due:
+        click.echo("Import task.ics into Thunderbird Tasks to schedule the reminder; creating this file alone does not schedule it in Thunderbird.")
+
+
+@main.group("peer-review")
+def peer_review() -> None:
+    """Initialize local peer-review workspaces."""
+
+
+@peer_review.command("create")
+@click.option("--manuscript-id", help="Manuscript identifier for this review.")
+@click.option("--deadline", help="Deadline as YYYY-MM-DD or YYYY-MM-DD HH:MM.")
+@click.option("--reminder-days", type=click.IntRange(min=0), help="Days before the deadline for the reminder.")
+def peer_review_create(manuscript_id: str | None, deadline: str | None, reminder_days: int | None) -> None:
+    """Create a local peer-review case and deadline reminder."""
+    from labot.case_links import (
+        action_link_path,
+        create_action_link,
+        peer_review_action_name,
+    )
+    from labot.peer_review import (
+        case_path,
+        create_review,
+        extract_review_structure_markdown,
+        fetch_template_html,
+        prompt_values,
+        reviews_root,
+    )
+
+    try:
+        root = reviews_root()
+        manuscript_id, due, days = prompt_values(manuscript_id, deadline, reminder_days)
+        destination = case_path(root, manuscript_id)
+        if destination.exists():
+            raise FileExistsError(f"Peer-review case already exists: {destination}")
+        link_name = peer_review_action_name(destination.name)
+        action_link_path(destination, link_name)
+        template = extract_review_structure_markdown(fetch_template_html())
+        folder, files = create_review(root, manuscript_id, due, template, days)
+        action_link = create_action_link(folder, link_name)
+    except (ValueError, FileExistsError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"Peer-review case created: {folder}")
+    click.echo(f"ACTION link: {action_link}")
+    click.echo("Generated files:")
+    for path in files:
+        click.echo(f"  {path}")
+    click.echo("Import task.ics into Thunderbird Tasks to schedule the reminder; creating this file alone does not schedule it in Thunderbird.")
+
+
 @main.command()
 @click.option(
     "-v",

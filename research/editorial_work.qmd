@@ -1,0 +1,36 @@
+---
+title: Editorial work
+---
+
+## Confidential editorial cases
+
+Set `EDITORIAL_DIR` to a private, local directory for editorial work before
+creating a case. Keep this workspace confidential: manuscripts, reviewer
+reports, and editorial assessments must remain local and must not be committed
+to a public or shared repository.
+
+```sh
+export EDITORIAL_DIR="$HOME/editorial"
+labot editorial create
+```
+
+LaBot prompts for the editorial role, submission ID, optional review round,
+source files, and an optional deadline. Files provided during setup are copied
+into the new case directory. A deadline generates a local `task.ics` VTODO.
+The reminder defaults to seven days before the deadline and can be adjusted
+with `--reminder-days`.
+
+For non-interactive use:
+
+```sh
+labot editorial create \
+  --role AE_venue2026 \
+  --submission-id JIN-26-0798 \
+  --round R1 \
+  --deadline '2026-12-15 09:00' \
+  --reminder-days 7
+```
+
+To schedule the reminder in Thunderbird, import the generated `task.ics` into
+Thunderbird Tasks. Generating the file does not itself import it or schedule a
+reminder in Thunderbird.

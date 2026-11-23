@@ -32,6 +32,9 @@ dependencies = [
 [tool.setuptools.package-data]
 labot = ["data/*.yml"]
 
+[tool.setuptools.packages.find]
+include = ["labot*"]
+
 [project.scripts]
 labot = "labot.cli:main"
 
