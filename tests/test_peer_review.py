@@ -154,3 +154,25 @@ def test_peer_review_cli_noninteractive(tmp_path: Path, monkeypatch: pytest.Monk
     assert (case / "review.md").is_file() and (case / "task.ics").is_file()
     link = action_dir / "MS-CLI"
     assert link.is_symlink() and link.resolve() == case.resolve()
+
+
+def test_prompt_values_converts_reminder_days_to_int(monkeypatch: pytest.MonkeyPatch):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    import labot.peer_review as peer_review
+
+    class NumberPrompt:
+        def execute(self):
+            return "7"
+
+    inquirer = SimpleNamespace(number=lambda **kwargs: NumberPrompt())
+    inquirer_module = ModuleType("InquirerPy")
+    inquirer_module.inquirer = inquirer
+    monkeypatch.setitem(sys.modules, "InquirerPy", inquirer_module)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+
+    _, _, reminder_days = peer_review.prompt_values("MS-1", "2026-12-15", None)
+
+    assert reminder_days == 7
+    assert isinstance(reminder_days, int)

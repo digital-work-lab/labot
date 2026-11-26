@@ -186,9 +186,10 @@ def prompt_values(
     due = parse_deadline(deadline)
     if reminder_days is None:
         if interactive:
-            reminder_days = prompt().number(
+            prompted_days = prompt().number(
                 message="Reminder days before deadline:", default=DEFAULT_REMINDER_DAYS, min_allowed=0
             ).execute()
+            reminder_days = int(prompted_days)
         else:
             reminder_days = DEFAULT_REMINDER_DAYS
     return manuscript_id, due, reminder_days
